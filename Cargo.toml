@@ -8,6 +8,15 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.91"
 license = "MIT OR Apache-2.0"
+# What a release contains. A new file is in the next one only if it is added here.
+include = [
+    "/src",
+    "/tests",
+    "/examples",
+    "/README.md",
+    "/LICENSE-APACHE",
+    "/LICENSE-MIT",
+]
 # Not ready for a registry.
 publish = false
 
