@@ -9,7 +9,7 @@
 //! ```
 //!
 //! It gives the hashes that the [specification] defines, for plain hashing, hashing with a key,
-//! and deriving keys. It is built from the reference implementation that BLAKE3's authors
+//! and deriving keys. It is built from the [reference implementation] that BLAKE3's authors
 //! publish, and the tests compare it with that implementation and with their test vectors. It
 //! has not been audited.
 //!
@@ -24,6 +24,7 @@
 //!
 //! The crate does no I/O, and builds for WebAssembly.
 //!
+//! [reference implementation]: https://github.com/BLAKE3-team/BLAKE3/blob/master/reference_impl/reference_impl.rs
 //! [specification]: https://github.com/BLAKE3-team/BLAKE3-specs/blob/master/blake3.pdf
 
 mod compress;

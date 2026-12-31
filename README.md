@@ -1,6 +1,6 @@
 # rblake3
 
-BLAKE3 in safe Rust, built from the reference implementation, with no dependencies and no build
+BLAKE3 in safe Rust, built from the [reference implementation], with no dependencies and no build
 script.
 
 ```rust
@@ -20,7 +20,7 @@ The [`blake3`] crate by BLAKE3's authors is the fastest, and the one to use if s
 It gets there with code written for each processor, in assembly, C or Rust's intrinsics. Such
 code needs `unsafe`, and as the crate comes, a C compiler when it is built.
 
-This crate is for when you want neither:
+This crate is for when you want neither. It has:
 
 - `#![forbid(unsafe_code)]`, in about 750 lines
 - No dependencies
@@ -90,5 +90,6 @@ and Zooko Wilcox-O'Hearn. The copy of the reference implementation and the test 
 This crate is licensed under either of the Apache License, Version 2.0 or the MIT license, at your
 option.
 
+[reference implementation]: https://github.com/BLAKE3-team/BLAKE3/blob/master/reference_impl/reference_impl.rs
 [specification]: https://github.com/BLAKE3-team/BLAKE3-specs/blob/master/blake3.pdf
 [`blake3`]: https://crates.io/crates/blake3
