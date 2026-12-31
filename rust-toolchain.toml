@@ -1,0 +1,6 @@
+[toolchain]
+# Pinned so that formatting and lints give the same result on every machine. The minimum
+# supported version is `rust-version` in Cargo.toml.
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]
