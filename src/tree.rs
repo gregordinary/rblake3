@@ -5,11 +5,10 @@
 //! is full, and as large as it can be. The last compression of all is marked as the root, and
 //! gives the bytes of the hash.
 //!
-//! Here the input is taken in trees of up to [`PART`] chunks. The number of chunks in each is a
-//! power of two, and each starts at a multiple of that number. Such a tree is a full left side
-//! of something larger. The tops of those that still wait for their right-hand neighbor are kept
-//! on a stack. The top of the last one taken in is kept as it is, not compressed, since it is
-//! the root if nothing follows.
+//! Here the values of whole chunks wait in a row of up to [`PART`]. A full row is joined into
+//! one value once more input follows. That value is the top of a full tree, and it goes on a
+//! stack, where it waits for its right-hand neighbor. The row is kept until more follows,
+//! since its top is the root if nothing does.
 
 use crate::compress::{
     BLOCK_LEN, CHUNK, CHUNK_END, CHUNK_START, ROOT, Value, chunks, compress, parents, value_of,
@@ -22,9 +21,9 @@ const BLOCK: usize = 64;
 /// registers of the processor that the program is built for: 8 with AVX2, and 4 otherwise. In a
 /// program built without AVX2, 8 at a time were an eighth slower than 4.
 #[cfg(target_feature = "avx2")]
-const WIDE: usize = 8;
+pub(crate) const WIDE: usize = 8;
 #[cfg(not(target_feature = "avx2"))]
-const WIDE: usize = 4;
+pub(crate) const WIDE: usize = 4;
 
 /// What is compressed side by side when fewer than [`WIDE`] are left.
 const NARROW: usize = 4;
@@ -35,9 +34,9 @@ const PART: usize = 64;
 /// The length of a part in bytes.
 pub(crate) const PART_LEN: usize = PART * CHUNK;
 
-/// As many chunks as 2^64 bytes have take a stack of this height: one place for each bit of
+/// As many parts as 2^64 bytes have take a stack of this height: one place for each bit of
 /// their number.
-const HEIGHT: usize = 64 - CHUNK.trailing_zeros() as usize;
+const HEIGHT: usize = 64 - PART_LEN.trailing_zeros() as usize;
 
 /// A compression that hasn't been done yet, because it is done differently if it turns out to
 /// be the root.
@@ -140,13 +139,13 @@ fn chunk_values(
     let mut count = 0;
     let (wide, rest) = input.as_chunks::<WIDE>();
     for group in wide {
-        let group = chunks(key, flags, group, first + count as u64);
+        let group = chunks(key, flags, group.each_ref(), first + count as u64);
         values[count..][..WIDE].copy_from_slice(&group);
         count += WIDE;
     }
     let (narrow, rest) = rest.as_chunks::<NARROW>();
     for group in narrow {
-        let group = chunks(key, flags, group, first + count as u64);
+        let group = chunks(key, flags, group.each_ref(), first + count as u64);
         values[count..][..NARROW].copy_from_slice(&group);
         count += NARROW;
     }
@@ -190,23 +189,30 @@ fn top(key: &Value, flags: u32, input: &[u8], first: u64) -> Output {
     top_of_many(key, flags, input, first)
 }
 
-/// As [`top`], for more than one chunk. A function of its own, so that input of one chunk
-/// doesn't pay for the room this one needs.
-#[inline(never)]
-fn top_of_many(key: &Value, flags: u32, input: &[u8], first: u64) -> Output {
-    let (mut below, mut above) = (&mut [[0; 8]; PART], &mut [[0; 8]; PART]);
-    let (whole, short) = input.as_chunks::<CHUNK>();
-    let mut count = chunk_values(key, flags, whole, first, below);
-    if !short.is_empty() {
-        below[count] = chunk(key, flags, short, first + count as u64).value();
-        count += 1;
-    }
-    // More than one chunk, so at least two values.
+/// The top of the tree over the first `count` of `values`, which are two at least. It isn't
+/// compressed yet, since it can be the root. The values are overwritten.
+fn top_of_values(key: &Value, flags: u32, values: &mut [Value; PART], mut count: usize) -> Output {
+    debug_assert!(count >= 2);
+    let (mut below, mut above) = (values, &mut [[0; 8]; PART]);
     while count > 2 {
         count = join(key, flags, &below[..count], above);
         (below, above) = (above, below);
     }
     parent(key, flags, &below[0], &below[1])
+}
+
+/// As [`top`], for more than one chunk. A function of its own, so that input of one chunk
+/// doesn't pay for the room this one needs.
+#[inline(never)]
+fn top_of_many(key: &Value, flags: u32, input: &[u8], first: u64) -> Output {
+    let values = &mut [[0; 8]; PART];
+    let (whole, short) = input.as_chunks::<CHUNK>();
+    let mut count = chunk_values(key, flags, whole, first, values);
+    if !short.is_empty() {
+        values[count] = chunk(key, flags, short, first + count as u64).value();
+        count += 1;
+    }
+    top_of_values(key, flags, values, count)
 }
 
 /// The top of the tree over input that is one part at most: the root of the whole hash.
@@ -222,11 +228,12 @@ pub(crate) struct Tree {
     /// The tops of full trees that wait for their right-hand neighbor, the largest first.
     stack: [Value; HEIGHT],
     height: usize,
-    /// How many chunks are in the stack.
-    chunks: u64,
-    /// The tree taken in last, which isn't in the stack yet. The pair is its top, and how many
-    /// times its chunks were joined in pairs to get there.
-    last: Option<(Output, u32)>,
+    /// How many parts are in the stack.
+    parts: u64,
+    /// The values of the chunks after those, which aren't in the stack yet.
+    waiting: [Value; PART],
+    /// How many values wait.
+    count: usize,
 }
 
 impl Tree {
@@ -236,28 +243,36 @@ impl Tree {
             flags,
             stack: [[0; 8]; HEIGHT],
             height: 0,
-            chunks: 0,
-            last: None,
+            parts: 0,
+            waiting: [[0; 8]; PART],
+            count: 0,
         }
     }
 
     /// Forgets all input.
     pub(crate) fn reset(&mut self) {
         self.height = 0;
-        self.chunks = 0;
-        self.last = None;
+        self.parts = 0;
+        self.count = 0;
     }
 
-    /// Puts the tree taken in last on the stack, now that it is known not to be the root. Where
-    /// it completes a larger tree with those before it, they are joined.
+    /// The number of the chunk that comes next.
+    fn next(&self) -> u64 {
+        self.parts * PART as u64 + self.count as u64
+    }
+
+    /// Makes room for a value. A full part is joined into its top, which goes on the stack,
+    /// now that it is known not to be the root. If it completes a larger tree with those
+    /// before it, they are joined.
     fn settle(&mut self) {
-        let Some((top, levels)) = self.last.take() else {
+        if self.count < PART {
             return;
-        };
-        let mut value = top.value();
-        self.chunks += 1 << levels;
+        }
+        let mut value = top_of_values(&self.key, self.flags, &mut self.waiting, PART).value();
+        self.count = 0;
+        self.parts += 1;
         // Each bit that is clear at the end of the count is a tree that this one completes.
-        let mut trees = self.chunks >> levels;
+        let mut trees = self.parts;
         while trees & 1 == 0 {
             self.height -= 1;
             value = parent(&self.key, self.flags, &self.stack[self.height], &value).value();
@@ -267,36 +282,55 @@ impl Tree {
         self.height += 1;
     }
 
-    /// Takes in whole chunks, as the largest trees that fit where the input has got to.
-    pub(crate) fn take(&mut self, mut input: &[u8]) {
-        debug_assert!(input.len().is_multiple_of(CHUNK));
+    /// Takes in whole chunks that lie one after another in memory.
+    pub(crate) fn take(&mut self, mut input: &[[u8; CHUNK]]) {
         while !input.is_empty() {
             self.settle();
-            // The largest power of two that there are chunks for, that is a part at most, and
-            // that the number of chunks so far is a multiple of.
-            let mut size = PART.min(1 << (input.len() / CHUNK).ilog2());
-            while !self.chunks.is_multiple_of(size as u64) {
-                size /= 2;
-            }
-            let (now, later) = input.split_at(size * CHUNK);
-            let top = top(&self.key, self.flags, now, self.chunks);
-            self.last = Some((top, size.trailing_zeros()));
+            let (now, later) = input.split_at(input.len().min(PART - self.count));
+            let (first, values) = (self.next(), &mut self.waiting[self.count..]);
+            self.count += chunk_values(&self.key, self.flags, now, first, values);
             input = later;
         }
     }
 
-    /// Writes the hash, given the end of the input: all that hasn't been taken in.
-    pub(crate) fn finish(mut self, rest: &[u8], output: &mut [u8]) {
-        let (whole, short) = rest.split_at(rest.len() / CHUNK * CHUNK);
+    /// Takes in whole chunks that can lie in different places in memory, and compresses them
+    /// side by side.
+    pub(crate) fn take_group(&mut self, group: [&[u8; CHUNK]; WIDE]) {
+        for value in chunks(&self.key, self.flags, group, self.next()) {
+            self.settle();
+            self.waiting[self.count] = value;
+            self.count += 1;
+        }
+    }
+
+    /// Writes the hash, given the end of the input: all that hasn't been taken in. More input
+    /// can follow, since the tree stays as it is.
+    pub(crate) fn finish(&self, rest: &[u8], output: &mut [u8]) {
+        if self.parts == 0 && self.count == 0 && rest.len() <= PART_LEN {
+            return only(&self.key, self.flags, rest).root(output);
+        }
+        self.finish_many(rest, output);
+    }
+
+    /// As [`Tree::finish`], for more input than [`only`] takes. It works on a copy of the tree.
+    /// A function of its own, so that a short input doesn't pay for the copy.
+    #[inline(never)]
+    fn finish_many(mut self, rest: &[u8], output: &mut [u8]) {
+        let (whole, short) = rest.as_chunks::<CHUNK>();
         self.take(whole);
-        // The last tree is the one taken in last, or a chunk that is short, or the only chunk of
-        // input that is empty.
-        let mut root = match self.last {
-            Some((top, _)) if short.is_empty() => top,
-            _ => {
-                self.settle();
-                chunk(&self.key, self.flags, short, self.chunks)
-            }
+        if !short.is_empty() {
+            self.settle();
+            self.waiting[self.count] = chunk(&self.key, self.flags, short, self.next()).value();
+            self.count += 1;
+        }
+        let mut root = if self.count == 1 {
+            // One chunk after whole parts. It is joined with the top that waits for it.
+            debug_assert!(self.height > 0);
+            self.height -= 1;
+            let left = &self.stack[self.height];
+            parent(&self.key, self.flags, left, &self.waiting[0])
+        } else {
+            top_of_values(&self.key, self.flags, &mut self.waiting, self.count)
         };
         // It is joined with everything that waits, the smallest first.
         for left in self.stack[..self.height].iter().rev() {
@@ -334,17 +368,17 @@ mod tests {
             let (fours, _) = whole.as_chunks::<4>();
             let (eights, _) = whole.as_chunks::<8>();
             assert_eq!(
-                chunks(&IV, 0, &fours[0], first),
+                chunks(&IV, 0, fours[0].each_ref(), first),
                 alone[..4],
                 "4 from {first}"
             );
             assert_eq!(
-                chunks(&IV, 0, &fours[1], first + 4),
+                chunks(&IV, 0, fours[1].each_ref(), first + 4),
                 alone[4..],
                 "4 from {first} + 4"
             );
             assert_eq!(
-                chunks(&IV, 0, &eights[0], first),
+                chunks(&IV, 0, eights[0].each_ref(), first),
                 alone[..],
                 "8 from {first}"
             );

@@ -7,8 +7,8 @@ mod reference;
 
 use rblake3::{Hasher, derive_key, hash, keyed_hash};
 
-/// What the crate takes in at once: 64 chunks. It could go wrong where input is cut into such
-/// parts, and where a part is cut into groups of 8 and 4 chunks.
+/// A part: 64 chunks, whose values the crate joins into one. It could go wrong where input is
+/// cut into such parts, and where a part is cut into groups of 8 and 4 chunks.
 const PART: usize = 64 * 1024;
 
 struct Random(u64);

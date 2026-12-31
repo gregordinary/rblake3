@@ -22,7 +22,7 @@ code needs `unsafe`, and as the crate comes, a C compiler when it is built.
 
 This crate is for when you want neither. It has:
 
-- `#![forbid(unsafe_code)]`, in about 750 lines
+- `#![forbid(unsafe_code)]`, in about 800 lines
 - No dependencies
 - No build script, so nothing runs while it is built
 - The same code on every target, WebAssembly included
@@ -69,9 +69,10 @@ Three things follow from leaving that to the compiler:
 - *The two builds take different paths,* so run the tests in both:
   `RUSTFLAGS="-C target-cpu=x86-64-v3" cargo test --release`.
 
-A `Hasher` hashes pieces of 4 KiB or more where they are, and copies only an end that isn't a
-whole chunk. Smaller pieces are gathered, up to 16 KiB. In pieces of 8 KiB it reached 2,250 MiB/s,
-and 4,000 with AVX2.
+A `Hasher` takes its input in groups of four chunks, or eight with AVX2, and hashes a whole group
+where it is. It copies only a chunk that two pieces share, and what follows the last whole group
+of a piece. In pieces of 8 KiB it reached 2,300 MiB/s, and 4,550 with AVX2. Pieces of 8 KiB that
+start inside a chunk were about 2% slower.
 
 ## Limits
 

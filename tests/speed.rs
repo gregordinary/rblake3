@@ -7,7 +7,7 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use rblake3::hash;
+use rblake3::{Hasher, hash};
 
 /// The fastest of several runs, in seconds.
 fn fastest(input: &[u8], repeat: usize) -> f64 {
@@ -39,4 +39,38 @@ fn many_chunks_are_hashed_side_by_side() {
         "side by side took {:.2} of the time",
         together / alone
     );
+}
+
+/// Proves that pieces which start and end inside a chunk are hashed side by side too. Each
+/// arrangement takes less than two thirds of the time that as many bytes take a chunk at a
+/// time. The test proves it for this machine and this compiler only, and for the two
+/// arrangements it tries.
+#[test]
+fn pieces_that_split_chunks_are_hashed_side_by_side() {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let input = vec![0x5a; 1024 * 1024];
+    let alone = fastest(&input[..1024], 1024);
+    // A first piece of a few bytes, then pieces of a size a reader would use, and pieces of a
+    // size that is no multiple of a chunk.
+    for (head, piece) in [(1, 4096), (0, 5000)] {
+        let together = (0..30)
+            .map(|_| {
+                let start = Instant::now();
+                let mut hasher = Hasher::new();
+                hasher.update(&input[..head]);
+                for piece in input[head..].chunks(piece) {
+                    hasher.update(black_box(piece));
+                }
+                black_box(hasher.finalize());
+                start.elapsed().as_secs_f64()
+            })
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            together < alone * 2.0 / 3.0,
+            "pieces of {piece} after {head} took {:.2} of the time",
+            together / alone
+        );
+    }
 }

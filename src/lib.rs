@@ -32,7 +32,7 @@ mod tree;
 
 use compress::CHUNK;
 use compress::{DERIVE_KEY_CONTEXT, DERIVE_KEY_MATERIAL, IV, KEYED_HASH, Value, words};
-use tree::{PART_LEN, Tree, only};
+use tree::{PART_LEN, Tree, WIDE, only};
 
 /// The length of a hash, and of a key, in bytes.
 pub const LEN: usize = 32;
@@ -57,7 +57,7 @@ pub fn derive_key(context: &str, material: &[u8]) -> [u8; LEN] {
     once(&words(&context), DERIVE_KEY_MATERIAL, material)
 }
 
-/// Hashes input that is all there, without the buffer a [`Hasher`] needs.
+/// Hashes input that is all there, without the memory a [`Hasher`] needs.
 fn once(key: &Value, flags: u32, input: &[u8]) -> [u8; LEN] {
     let mut hash = [0; LEN];
     if input.len() <= PART_LEN {
@@ -68,21 +68,20 @@ fn once(key: &Value, flags: u32, input: &[u8]) -> [u8; LEN] {
     hash
 }
 
-/// The most that a [`Hasher`] keeps of input that comes in small pieces, to hash it side by side.
-const GATHERED: usize = 16 * CHUNK;
-
-/// A piece of at least this length is hashed where it is, and not copied.
-const LARGE: usize = 4 * CHUNK;
+/// The length in bytes of the chunks that are compressed side by side. A [`Hasher`] takes in
+/// whole groups of this length only.
+const GROUP: usize = WIDE * CHUNK;
 
 /// Hashes input that arrives in pieces.
 ///
-/// Pieces of 4 KiB or more are hashed where they are, except for an end that isn't a whole
-/// chunk of 1024 bytes. Smaller pieces are gathered, up to 16 KiB, in memory that is taken as
-/// they come.
+/// The input is hashed in groups of chunks of 1024 bytes: 4 chunks, or 8 in a program built
+/// with AVX2. A whole group inside a piece is hashed where it is. A chunk that two pieces
+/// share is copied, and so is what follows the last whole group of a piece. A hasher keeps
+/// less than one group of input in memory.
 #[derive(Clone)]
 pub struct Hasher {
     tree: Tree,
-    /// Input that isn't hashed yet, [`GATHERED`] bytes at most.
+    /// Input that isn't hashed yet, less than [`GROUP`] bytes.
     buffer: Vec<u8>,
 }
 
@@ -116,28 +115,30 @@ impl Hasher {
     /// Adds input. However it is cut into pieces, the hash is the same.
     pub fn update(&mut self, mut input: &[u8]) -> &mut Self {
         if !self.buffer.is_empty() {
-            // A large piece only completes the chunk that was begun. A small one is gathered.
-            let room = if input.len() >= LARGE {
-                self.buffer.len().next_multiple_of(CHUNK)
-            } else {
-                GATHERED
-            };
-            let (now, later) = input.split_at(input.len().min(room - self.buffer.len()));
+            // First the chunk that was begun, so that the buffer is whole chunks.
+            let begun = self.buffer.len() % CHUNK;
+            let (now, later) = input.split_at(input.len().min((CHUNK - begun) % CHUNK));
             self.buffer.extend_from_slice(now);
             input = later;
-            if input.is_empty() {
+            let (kept, short) = self.buffer.as_chunks::<CHUNK>();
+            let (fresh, _) = input.as_chunks::<CHUNK>();
+            if !short.is_empty() || kept.len() + fresh.len() < WIDE {
+                self.buffer.extend_from_slice(input);
                 return self;
             }
-            // More follows, so the buffer is full, with whole chunks.
-            self.tree.take(&self.buffer);
+            // One group of the chunks that were kept and the first of this piece, which stay
+            // where they are.
+            let group =
+                std::array::from_fn(|at| kept.get(at).unwrap_or_else(|| &fresh[at - kept.len()]));
+            self.tree.take_group(group);
+            input = &input[(WIDE - kept.len()) * CHUNK..];
             self.buffer.clear();
         }
-        if input.len() >= LARGE {
-            let (whole, short) = input.split_at(input.len() / CHUNK * CHUNK);
-            self.tree.take(whole);
-            input = short;
-        }
-        self.buffer.extend_from_slice(input);
+        let (whole, _) = input.as_chunks::<CHUNK>();
+        let (groups, _) = whole.as_chunks::<WIDE>();
+        self.tree.take(groups.as_flattened());
+        self.buffer
+            .extend_from_slice(&input[groups.len() * GROUP..]);
         self
     }
 
@@ -152,9 +153,7 @@ impl Hasher {
     /// Fills `output` with as many bytes of the hash as it holds. A hash of any length starts
     /// with the hash of any shorter length.
     pub fn finalize_into(&self, output: &mut [u8]) {
-        // On a copy, since taking in the end changes the tree, and more input can follow.
-        let tree = self.tree;
-        tree.finish(&self.buffer, output);
+        self.tree.finish(&self.buffer, output);
     }
 
     /// Forgets the input, so that another can be hashed with the same key or context, and

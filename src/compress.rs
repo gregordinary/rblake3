@@ -151,12 +151,12 @@ pub(crate) fn value_of(output: [u32; 16]) -> Value {
     std::array::from_fn(|at| output[at])
 }
 
-/// The values of `N` whole chunks that stand one after another, the first with the number
-/// `first`, all compressed side by side.
+/// The values of `N` whole chunks that follow one another in the input, the first with the
+/// number `first`, all compressed side by side. They can lie in different places in memory.
 pub(crate) fn chunks<const N: usize>(
     key: &Value,
     flags: u32,
-    input: &[[u8; CHUNK]; N],
+    input: [&[u8; CHUNK]; N],
     first: u64,
 ) -> [Value; N] {
     // One array for each word, so that the same word of every chunk stands in one row. The
@@ -173,13 +173,20 @@ pub(crate) fn chunks<const N: usize>(
             15 => CHUNK_END,
             _ => 0,
         };
+        // The block of every chunk, one array for each word again.
+        let mut block = [[0; N]; 16];
+        for lane in 0..N {
+            let (blocks, _) = input[lane].as_chunks::<BLOCK>();
+            let one: [u32; 16] = words(&blocks[at]);
+            for word in 0..16 {
+                block[word][lane] = one[word];
+            }
+        }
         for lane in 0..N {
             let before = std::array::from_fn(|word| value[word][lane]);
-            let (blocks, _) = input[lane].as_chunks::<BLOCK>();
-            let block = words(&blocks[at]);
             let state = rounds(
                 &before,
-                &block,
+                &std::array::from_fn(|word| block[word][lane]),
                 [low[lane], high[lane]],
                 BLOCK_LEN,
                 flags | now,
