@@ -15,9 +15,9 @@
 //!
 //! Input of four chunks or more is hashed several chunks at a time, in loops that do the same
 //! thing to each chunk. A compiler turns such loops into vector instructions where the processor
-//! it builds for has them. Nothing here asks which processor it runs on, so instructions newer
-//! than the ones every processor of the target has are only used if the program is built for
-//! them, with `-C target-cpu`. A build with AVX2 hashes eight chunks at a time, any other four.
+//! it builds for has them. Nothing here asks which processor it runs on. Instructions that not
+//! every processor of the target has are therefore used only in a program built for them, with
+//! `-C target-cpu`. A build with AVX2 hashes eight chunks at a time, any other four.
 //!
 //! A hash with a key holds the key in memory until it is dropped, and doesn't clear it.
 //! Comparing such hashes in constant time is left to the caller.

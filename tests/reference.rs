@@ -7,8 +7,8 @@ mod reference;
 
 use rblake3::{Hasher, derive_key, hash, keyed_hash};
 
-/// What the crate takes in at once: 64 chunks. Where input is cut into such parts, and where a
-/// part is cut into groups of 8 and 4 chunks, is where it could go wrong.
+/// What the crate takes in at once: 64 chunks. It could go wrong where input is cut into such
+/// parts, and where a part is cut into groups of 8 and 4 chunks.
 const PART: usize = 64 * 1024;
 
 struct Random(u64);
@@ -88,11 +88,17 @@ fn check(random: &mut Random, len: usize) {
 }
 
 /// Proves that all three kinds of hash, at lengths from 32 to 231 bytes, are what the reference
-/// gives, for input given at once and in pieces, also after a hasher was used for something
-/// else: every length up to a chunk, lengths next to every multiple of a chunk up to 70, which
-/// is every way a part is cut into groups, made-up lengths up to 200 chunks, and lengths next to
-/// every multiple of a part up to 5. It doesn't prove anything about input longer than that,
-/// where only the height of the tree differs.
+/// gives. The input is given at once and in pieces, also after a hasher was used for something
+/// else. Its lengths are:
+///
+/// - Every length up to a chunk
+/// - Lengths next to every multiple of a chunk up to 70, which is every way a part is cut into
+///   groups
+/// - Made-up lengths up to 200 chunks
+/// - Lengths next to every multiple of a part up to 5
+///
+/// It doesn't prove anything about input longer than that, where only the height of the tree
+/// differs.
 #[test]
 fn holds_for_lengths_around_every_boundary() {
     let mut random = Random(0x9e37_79b9_7f4a_7c15);
@@ -125,8 +131,8 @@ fn holds_for_lengths_around_every_boundary() {
     }
 }
 
-/// Proves that a hash of any length from none to 200 bytes is what the reference gives, for
-/// three inputs: one of a block, one of some chunks, and one of more than a part.
+/// Proves that a hash of any length from none to 200 bytes is what the reference gives. It does
+/// so for three inputs: one of a block, one of some chunks, and one of more than a part.
 #[test]
 fn holds_for_every_length_of_hash() {
     let mut random = Random(11);

@@ -1,8 +1,8 @@
 //! Whether large input is still hashed with vector instructions.
 //!
 //! Nothing in the code asks for them: the compiler makes them of plain loops, and a different
-//! compiler may not. The hashes would stay right and only get slower, so no other test would
-//! notice.
+//! compiler can do otherwise. The hashes would stay right and only get slower, so no other test
+//! would notice.
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -22,10 +22,10 @@ fn fastest(input: &[u8], repeat: usize) -> f64 {
         .fold(f64::INFINITY, f64::min)
 }
 
-/// Proves that many chunks, which are hashed side by side, take less than two thirds of the time
-/// that as many bytes take a chunk at a time, on this machine and with this compiler. Measured,
-/// it was under half on x86-64, and a quarter with AVX2. Without optimisation there is nothing
-/// to prove.
+/// Proves that many chunks take less than two thirds of the time that as many bytes take a
+/// chunk at a time. Measured, it was under half on x86-64, and a quarter with AVX2. Many chunks
+/// are faster because they are hashed side by side. The test proves it for this machine and
+/// this compiler only. Without optimization there is nothing to prove.
 #[test]
 fn many_chunks_are_hashed_side_by_side() {
     if cfg!(debug_assertions) {

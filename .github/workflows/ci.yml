@@ -31,7 +31,7 @@ jobs:
       - name: Test
         run: cargo test --locked
       - name: Hash many chunks with vector instructions
-        # Only an optimised build can show whether the compiler still makes them.
+        # Only an optimized build can show whether the compiler still makes them.
         run: cargo test --release --locked
       - name: The same with AVX2, which hashes eight chunks at a time and not four
         run: cargo test --release --locked

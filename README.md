@@ -17,24 +17,26 @@ output of any length, and input that arrives in pieces.
 ## When to use it
 
 The [`blake3`] crate by BLAKE3's authors is the fastest, and the one to use if speed comes first.
-It gets there with code written for each processor, in assembly, C or Rust's intrinsics. That
-means `unsafe`, and as it comes, a C compiler when it is built.
+It gets there with code written for each processor, in assembly, C or Rust's intrinsics. Such
+code needs `unsafe`, and as the crate comes, a C compiler when it is built.
 
 This crate is for when you want neither:
 
 - `#![forbid(unsafe_code)]`, in about 750 lines
-- no dependencies
-- no build script, so nothing runs while it is built
-- the same code on every target, WebAssembly included
+- No dependencies
+- No build script, so nothing runs while it is built
+- The same code on every target, WebAssembly included
 
-## Where the confidence comes from
+## Testing
 
 It follows the reference implementation that BLAKE3's authors publish, which is written to be
-read, and changes only how much is hashed at once. Its tests hold:
+read, and changes only how much is hashed at once. Its tests compare it with what the authors
+publish:
 
-- the authors' 35 test vectors, for all three kinds of hash, at 131 bytes of output
-- their reference implementation, compared on lengths around every boundary, with the input given
-  at once and cut into pieces of many sizes, and at every length of output up to 200 bytes
+- Their 35 test vectors, for all three kinds of hash, at 131 bytes of output
+- Their reference implementation, on lengths around every boundary, with the input given at once
+  and cut into pieces of many sizes
+- Their reference implementation again, at every length of output up to 200 bytes
 
 It has not been audited.
 
@@ -52,25 +54,28 @@ On one thread of a desktop processor of 2021 (AMD Zen 3), with Rust 1.100, in De
 
 `cargo run --release --example speed` prints the first row for your machine.
 
-Input of four chunks or more is hashed several chunks at a time, in plain loops that the compiler
-turns into vector instructions: four at a time, or eight if the program is built with AVX2.
+BLAKE3 cuts its input into chunks of 1024 bytes. Input of four chunks or more is hashed several
+chunks at a time: four, or eight if the program is built with AVX2. The loops that do it are plain
+ones, which the compiler turns into vector instructions.
 
 Three things follow from leaving that to the compiler:
 
 - *Newer instructions need a build for them.* Nothing here asks which processor it runs on, since
   that takes `unsafe`. AVX2 is used if the program is built with `-C target-cpu=x86-64-v3` or
   `native`, and not otherwise.
-- *A compiler may decide differently.* Small changes to how the loops are written halved the
-  speed more than once. The hashes stay right whatever it does. `tests/speed.rs` fails if many
-  chunks stop being faster than one, so that a slower build is noticed.
-- *The two builds take different paths,* so the tests are worth running in both:
+- *A compiler can decide differently.* Small changes to how the loops are written halved the
+  speed more than once. The hashes stay right whatever it does. `cargo test --release` fails if
+  many chunks stop being faster than one, so that a slower build is noticed.
+- *The two builds take different paths,* so run the tests in both:
   `RUSTFLAGS="-C target-cpu=x86-64-v3" cargo test --release`.
 
 A `Hasher` hashes pieces of 4 KiB or more where they are, and copies only an end that isn't a
 whole chunk. Smaller pieces are gathered, up to 16 KiB. In pieces of 8 KiB it reached 2,250 MiB/s,
 and 4,000 with AVX2.
 
-## What it doesn't do
+## Limits
+
+The crate doesn't do these things:
 
 - Check a part of a file against the file's hash, which BLAKE3's tree allows.
 - Use more than one thread.

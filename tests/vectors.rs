@@ -21,7 +21,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// Proves that all three kinds of hash are the published ones, at the usual length and at 131
-/// bytes, for the 35 lengths of input in the file, of which the longest is 102,400 bytes.
+/// bytes. The file has 35 lengths of input, of which the longest is 102,400 bytes.
 #[test]
 fn are_met() {
     let file = include_str!("blake3/test_vectors.json");

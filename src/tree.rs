@@ -1,15 +1,15 @@
 //! Chunks, and the tree that joins them into one hash.
 //!
 //! The input is cut into chunks of 1024 bytes. Each is compressed block by block into a value.
-//! Two values are compressed into one, and so on up a binary tree, in which every left side is
-//! full and as large as it can be. The last compression of all is marked as the root, and gives
-//! the bytes of the hash.
+//! Two values are compressed into one, and so on up a binary tree. Every left side of that tree
+//! is full, and as large as it can be. The last compression of all is marked as the root, and
+//! gives the bytes of the hash.
 //!
-//! Here the input is taken in trees of up to [`PART`] chunks, each a power of two, and each
-//! starting at a multiple of its size, so that it is a full left side of something larger. The
-//! tops of those that still wait for their right-hand neighbour are kept on a stack. The top of
-//! the last one taken in is kept as it is, not compressed, since it is the root if nothing
-//! follows.
+//! Here the input is taken in trees of up to [`PART`] chunks. The number of chunks in each is a
+//! power of two, and each starts at a multiple of that number. Such a tree is a full left side
+//! of something larger. The tops of those that still wait for their right-hand neighbor are kept
+//! on a stack. The top of the last one taken in is kept as it is, not compressed, since it is
+//! the root if nothing follows.
 
 use crate::compress::{
     BLOCK_LEN, CHUNK, CHUNK_END, CHUNK_START, ROOT, Value, chunks, compress, parents, value_of,
@@ -18,9 +18,9 @@ use crate::compress::{
 
 const BLOCK: usize = 64;
 
-/// How many chunks, or pairs of values, are compressed side by side: as many as fit the
-/// registers of the processor that the program is built for. That is 8 with AVX2. With the
-/// 4 of any other, 8 at a time were an eighth slower than 4.
+/// How many chunks, or pairs of values, are compressed side by side. It is as many as fit the
+/// registers of the processor that the program is built for: 8 with AVX2, and 4 otherwise. In a
+/// program built without AVX2, 8 at a time were an eighth slower than 4.
 #[cfg(target_feature = "avx2")]
 const WIDE: usize = 8;
 #[cfg(not(target_feature = "avx2"))]
@@ -84,7 +84,7 @@ impl Output {
     }
 }
 
-/// The last compression of the chunk with this number, which may be short or empty.
+/// The last compression of the chunk with this number, which can be short or empty.
 fn chunk(key: &Value, flags: u32, input: &[u8], number: u64) -> Output {
     debug_assert!(input.len() <= CHUNK);
     let mut value = *key;
@@ -181,7 +181,7 @@ fn join(key: &Value, flags: u32, below: &[Value], above: &mut [Value]) -> usize 
 }
 
 /// The top of the tree over `input`, which is one part at most, and starts with the chunk that
-/// has the number `first`. It isn't compressed yet, since it may be the root.
+/// has the number `first`. It isn't compressed yet, since it can be the root.
 fn top(key: &Value, flags: u32, input: &[u8], first: u64) -> Output {
     debug_assert!(input.len() <= PART_LEN);
     if input.len() <= CHUNK {
@@ -219,13 +219,13 @@ pub(crate) fn only(key: &Value, flags: u32, input: &[u8]) -> Output {
 pub(crate) struct Tree {
     key: Value,
     flags: u32,
-    /// The tops of full trees that wait for their right-hand neighbour, the largest first.
+    /// The tops of full trees that wait for their right-hand neighbor, the largest first.
     stack: [Value; HEIGHT],
     height: usize,
     /// How many chunks are in the stack.
     chunks: u64,
-    /// The tree taken in last, which isn't in the stack yet: its top, and how many times its
-    /// chunks were joined in pairs to get there.
+    /// The tree taken in last, which isn't in the stack yet. The pair is its top, and how many
+    /// times its chunks were joined in pairs to get there.
     last: Option<(Output, u32)>,
 }
 
@@ -311,9 +311,9 @@ mod tests {
     use super::*;
     use crate::compress::IV;
 
-    /// Proves that chunks compressed side by side get the values they get alone, also where
-    /// their numbers need more than 32 bits, which no input in the other tests is long enough
-    /// for. It doesn't prove that a chunk alone is right there.
+    /// Proves that chunks compressed side by side get the values they get alone. The numbers of
+    /// some of these chunks need more than 32 bits, which no input in the other tests is long
+    /// enough for. It doesn't prove that a chunk alone is right there.
     #[test]
     fn chunks_side_by_side_are_as_alone() {
         let input: Vec<u8> = (0..=250).cycle().take(8 * CHUNK).collect();

@@ -14,7 +14,8 @@ pub(crate) const KEYED_HASH: u32 = 1 << 4;
 pub(crate) const DERIVE_KEY_CONTEXT: u32 = 1 << 5;
 pub(crate) const DERIVE_KEY_MATERIAL: u32 = 1 << 6;
 
-/// What a chunk or a pair of children is boiled down to, and the form a key takes.
+/// The 8 words that a chunk or a pair of children is compressed into, which the specification
+/// calls a chaining value. A key has the same form.
 pub(crate) type Value = [u32; 8];
 
 /// The key of a hash that has none.
@@ -100,13 +101,13 @@ fn round(state: &mut [u32; 16], block: &[u32; 16], order: &[usize; 16]) {
 /// All seven rounds on one block, each written out with its own order, so that every index is
 /// known and none is checked. Returns the state: 16 words, which the caller folds.
 ///
-/// The functions for several blocks call this in a loop over the blocks, around all of it. That
-/// is the shape a compiler turns into vector instructions for 4 and for 8 blocks. A loop over
-/// the blocks inside each step of the mixing only became vector instructions for 16.
+/// The functions for several blocks call this in a loop over the blocks, around all of it. A
+/// compiler turns a loop of that shape into vector instructions for 4 and for 8 blocks. A loop
+/// over the blocks inside each step of the mixing only became vector instructions for 16.
 #[inline(always)]
 #[expect(
     clippy::inline_always,
-    reason = "the loop around it is what gets vectorised"
+    reason = "the loop around it is what gets vectorized"
 )]
 fn rounds(
     value: &Value,
