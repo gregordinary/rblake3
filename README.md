@@ -47,7 +47,7 @@ On one thread of a desktop processor of 2021 (AMD Zen 3), with Rust 1.100, in De
 | | 1 MiB | 16 KiB | 4 KiB | 64 bytes |
 |---|---:|---:|---:|---:|
 | `rblake3`, built for any x86-64 | 2,400 MiB/s | 6.6 us | 1.7 us | 0.07 us |
-| `rblake3`, built with `-C target-cpu=x86-64-v3` | 4,700 MiB/s | 3.9 us | 1.6 us | 0.07 us |
+| `rblake3`, built with `-C target-cpu=x86-64-v3` | 4,700 MiB/s | 3.5 us | 1.6 us | 0.07 us |
 | The reference implementation | 620 MiB/s | 24 us | 6.2 us | 0.12 us |
 | `blake3` 1.8.9 with its `pure` feature | 5,300 MiB/s | 3.1 us | 1.4 us | 0.06 us |
 | SHA-256 from `sha2` 0.11.3, with the processor's SHA instructions | 2,300 MiB/s | 6.7 us | 1.7 us | 0.05 us |
@@ -64,8 +64,9 @@ Three things follow from leaving that to the compiler:
   that takes `unsafe`. AVX2 is used if the program is built with `-C target-cpu=x86-64-v3` or
   `native`, and not otherwise.
 - *A compiler can decide differently.* Small changes to how the loops are written halved the
-  speed more than once. The hashes stay right whatever it does. `cargo test --release` fails if
-  many chunks stop being faster than one, so that a slower build is noticed.
+  speed more than once. The hashes stay right whatever it does. On x86-64, `cargo test --release`
+  fails if many chunks stop being faster than one, so that a slower build is noticed. On other
+  processors the speed isn't measured, and those tests are ignored.
 - *The two builds take different paths,* so run the tests in both:
   `RUSTFLAGS="-C target-cpu=x86-64-v3" cargo test --release`.
 

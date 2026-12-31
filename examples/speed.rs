@@ -1,6 +1,6 @@
 //! Prints how fast this machine hashes input of a few sizes, on one thread.
 //!
-//!     cargo run --release -p rblake3 --example speed
+//!     cargo run --release --example speed
 
 use std::hint::black_box;
 use std::time::Instant;

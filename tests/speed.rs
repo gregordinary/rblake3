@@ -3,6 +3,9 @@
 //! Nothing in the code asks for them: the compiler makes them of plain loops, and a different
 //! compiler can do otherwise. The hashes would stay right and only get slower, so no other test
 //! would notice.
+//!
+//! The tests are ignored in a build without optimization, where there is nothing to prove.
+//! They are also ignored on a processor other than x86-64, where the speed hasn't been measured.
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -25,12 +28,13 @@ fn fastest(input: &[u8], repeat: usize) -> f64 {
 /// Proves that many chunks take less than two thirds of the time that as many bytes take a
 /// chunk at a time. Measured, it was under half on x86-64, and a quarter with AVX2. Many chunks
 /// are faster because they are hashed side by side. The test proves it for this machine and
-/// this compiler only. Without optimization there is nothing to prove.
+/// this compiler only.
 #[test]
+#[cfg_attr(
+    any(debug_assertions, not(target_arch = "x86_64")),
+    ignore = "needs an optimized build for x86-64"
+)]
 fn many_chunks_are_hashed_side_by_side() {
-    if cfg!(debug_assertions) {
-        return;
-    }
     let input = vec![0x5a; 1024 * 1024];
     // One chunk, which nothing can be put beside.
     let (alone, together) = (fastest(&input[..1024], 1024), fastest(&input, 1));
@@ -46,10 +50,11 @@ fn many_chunks_are_hashed_side_by_side() {
 /// time. The test proves it for this machine and this compiler only, and for the two
 /// arrangements it tries.
 #[test]
+#[cfg_attr(
+    any(debug_assertions, not(target_arch = "x86_64")),
+    ignore = "needs an optimized build for x86-64"
+)]
 fn pieces_that_split_chunks_are_hashed_side_by_side() {
-    if cfg!(debug_assertions) {
-        return;
-    }
     let input = vec![0x5a; 1024 * 1024];
     let alone = fastest(&input[..1024], 1024);
     // A first piece of a few bytes, then pieces of a size a reader would use, and pieces of a
